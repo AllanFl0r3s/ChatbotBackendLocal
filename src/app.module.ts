@@ -18,9 +18,11 @@ import { PerfilModule } from './perfil/perfil.module';
 // Primera consulta de visitas: módulo independiente del chat y de OpenAI.
 import { VisitsModule } from './visits/visits.module';
 import { DemoFeedbackModule } from './demo-feedback/demo-feedback.module';
+import { MetricsModule } from './metrics/metrics.module';
 
 @Module({
   imports: [
+    MetricsModule,
     ConfigModule.forRoot({
       isGlobal: true,
       // Conserva compatibilidad con el legacy (src/.env), pero permite usar

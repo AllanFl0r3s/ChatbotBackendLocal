@@ -1,0 +1,206 @@
+// Ejecutar después de compilar; usa únicamente las bases aisladas de semana 7.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { once } = require('node:events');
+const sql = require('mssql');
+
+test(
+  'métricas atraviesan HTTP, JWT, autorización y SQL real',
+  {
+    skip: !process.env.CI_SQL_PASSWORD,
+    timeout: 90000,
+  },
+  async () => {
+    const port = Number(process.env.CI_SQL_PORT || 14330);
+    assert.ok([14330, 14339].includes(port));
+    assert.ok(
+      !process.env.CI_SQL_HOST || process.env.CI_SQL_HOST === '127.0.0.1',
+    );
+    const config = {
+      server: '127.0.0.1',
+      port,
+      user: process.env.CI_SQL_USER || 'chatbot_week7_ci',
+      password: process.env.CI_SQL_PASSWORD,
+      options: { encrypt: false, trustServerCertificate: true },
+    };
+    const db = await new sql.ConnectionPool({
+      ...config,
+      database: 'DW_ISTMA_WEEK7_CI',
+    }).connect();
+    let child, admin, userId;
+    const base = 'http://127.0.0.1:3024';
+    const call = async (path, token, method = 'GET', body) => {
+      const r = await fetch(base + path, {
+        method,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'Content-Type': 'application/json',
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(15000),
+      });
+      return {
+        status: r.status,
+        data: r.status === 204 ? null : await r.json(),
+      };
+    };
+    try {
+      const marker = await db
+        .request()
+        .query(
+          "SELECT CONVERT(nvarchar(80),value) AS Owner FROM sys.extended_properties WHERE class=0 AND name='Week7CIOwner'",
+        );
+      assert.equal(marker.recordset[0]?.Owner, 'Frontend-Chatbot semana-7');
+      await db
+        .request()
+        .query(
+          readFileSync('database/academic/015_metricas_compras.sql', 'utf8'),
+        );
+      const env = {
+        ...process.env,
+        NODE_ENV: 'test',
+        PORT: '3024',
+        JWT_SECRET: 'ci-only-jwt-secret-never-use-in-production-2026',
+        JWT_EXPIRATION: '3600',
+        OPENAI_ENABLED: 'false',
+        OPENAI_API_KEY: 'not-used',
+        VISITS_DATA_SOURCE: 'academic',
+        VISITS_ROUTE_ACCESS: '{}',
+        SWAGGER_ENABLED: 'false',
+      };
+      for (const prefix of ['DB', 'PROD_DB'])
+        Object.assign(env, {
+          [`${prefix}_HOST`]: '127.0.0.1',
+          [`${prefix}_PORT`]: String(port),
+          [`${prefix}_USER`]: config.user,
+          [`${prefix}_PASSWORD`]: config.password,
+          [`${prefix}_NAME`]:
+            prefix === 'DB' ? 'CHATBOT_WEEK7_CI' : 'DW_ISTMA_WEEK7_CI',
+          [`${prefix}_ENCRYPT`]: 'false',
+          [`${prefix}_TRUST_SERVER_CERTIFICATE`]: 'true',
+        });
+      child = spawn(process.execPath, ['dist/main.js'], {
+        env,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+      let ready = false;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        if (child.exitCode !== null)
+          throw Error('El backend de prueba terminó antes de iniciar');
+        try {
+          const response = await fetch(base + '/health', {
+            signal: AbortSignal.timeout(1000),
+          });
+          if (response.ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      assert.ok(ready, 'El backend debe iniciar en el puerto de prueba');
+      const login = async (identifier) => {
+        const result = await call('/auth/login', null, 'POST', {
+          identifier,
+          password: 'SoloPruebaCI-2026!',
+        });
+        assert.equal(result.status, 201);
+        return result.data.accessToken;
+      };
+      admin = await login('ci.admin');
+      const user = await login('ci.vendedor');
+      const accounts = await call('/users', admin);
+      userId = accounts.data.find(
+        (account) => account.usuario === 'ci.vendedor',
+      ).id;
+      assert.equal(
+        (await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: 'S08' }))
+          .status,
+        200,
+      );
+      assert.equal(
+        (await call('/metrics/purchases?month=2026-11')).status,
+        401,
+      );
+      assert.equal(
+        (await call('/metrics/purchases?month=2026-11&route=S02', user)).status,
+        403,
+      );
+      assert.equal(
+        (await call('/metrics/purchases?month=2026-13', user)).status,
+        400,
+      );
+      assert.equal(
+        (await call('/metrics/purchases?month=2099-01', user)).status,
+        400,
+      );
+      const result = await call('/metrics/purchases?month=2026-11', user);
+      assert.equal(result.status, 200);
+      assert.equal(result.data.route, 'S08');
+      assert.ok(result.data.rows.length > 0);
+      const expected = await db.request()
+        .query(`SELECT s.Cantidad,s.PrecioUnitario,s.Impuesto,s.DescuentoNormal,s.DescuentoEspecial,c.Codigo
+      FROM academico.Ventas s JOIN academico.Clientes c ON c.Id=s.ClienteId
+      WHERE c.Activo=1 AND s.Cantidad>0 AND s.PrecioUnitario>0 AND s.Fecha BETWEEN '20261101' AND '20261130'
+      AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr WHERE cr.ClientCode=c.Codigo AND cr.Route='S08'
+      AND cr.Since<=CONVERT(date,GETUTCDATE()) AND (cr.Until IS NULL OR cr.Until>=CONVERT(date,GETUTCDATE())))`);
+      const cents = expected.recordset.reduce(
+        (sum, row) =>
+          sum +
+          Math.round(
+            (row.Cantidad * row.PrecioUnitario +
+              row.Impuesto -
+              row.DescuentoNormal -
+              row.DescuentoEspecial) *
+              100,
+          ),
+        0,
+      );
+      assert.equal(result.data.totals.amount, cents / 100);
+      assert.equal(
+        result.data.totals.quantity,
+        expected.recordset.reduce((sum, row) => sum + row.Cantidad, 0),
+      );
+      assert.equal(result.data.totals.records, expected.recordset.length);
+      for (const sort of ['amount', 'quantity']) {
+        const sorted = await call(
+          '/metrics/purchases?month=2026-11&sort=' + sort,
+          user,
+        );
+        assert.equal(sorted.status, 200);
+        assert.ok(
+          sorted.data.rows.every(
+            (row, i, rows) => i === 0 || rows[i - 1][sort] >= row[sort],
+          ),
+        );
+        assert.deepEqual(sorted.data.totals, result.data.totals);
+      }
+      assert.equal(
+        (await call('/metrics/purchases?month=2000-01', user)).data.rows.length,
+        0,
+      );
+      await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: null });
+      assert.equal(
+        (await call('/metrics/purchases?month=2026-11', user)).status,
+        403,
+      );
+      await call('/auth/logout', user, 'POST', {});
+    } finally {
+      try {
+        if (admin && userId)
+          await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: 'S01' });
+      } finally {
+        if (admin)
+          await call('/auth/logout', admin, 'POST', {}).catch(() => {});
+        if (child && child.exitCode === null) {
+          child.kill();
+          await once(child, 'exit');
+        }
+        await db.close();
+      }
+    }
+  },
+);

@@ -1,0 +1,110 @@
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { RouteAccessService } from '../route-access/route-access.service';
+import { todayInHonduras } from '../suggestions/suggestions.core';
+
+type MetricsRow = {
+  code: string;
+  name: string;
+  amount: number;
+  quantity: number;
+  records: number;
+  totalAmount: number;
+  totalQuantity: number;
+  totalClients: number;
+  totalRecords: number;
+};
+
+/** Valida el período y limita las consultas del mes actual al día de Honduras. */
+export function metricsPeriod(month: unknown, today: string) {
+  if (
+    typeof month !== 'string' ||
+    !/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(month) ||
+    month > today.slice(0, 7)
+  )
+    throw new BadRequestException('Elige un mes válido, sin fechas futuras.');
+  const from = `${month}-01`;
+  const end = new Date(
+    Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
+  )
+    .toISOString()
+    .slice(0, 10);
+  return { from, to: end < today ? end : today };
+}
+
+@Injectable()
+export class MetricsService {
+  constructor(
+    private readonly access: RouteAccessService,
+    @InjectDataSource('prodConnection') private readonly db: DataSource,
+  ) {}
+
+  /** Autoriza cada petición; agrupa y calcula importes con decimales SQL. */
+  async ranking(userId: number, query: Record<string, unknown>) {
+    const today = todayInHonduras();
+    const period = metricsPeriod(query.month ?? today.slice(0, 7), today);
+    const sort = query.sort ?? 'amount';
+    if (!['amount', 'quantity'].includes(String(sort)))
+      throw new BadRequestException('Ordena por monto o cantidad.');
+    if (query.route !== undefined && typeof query.route !== 'string')
+      throw new BadRequestException('Ruta inválida.');
+    const route = await this.access.resolve(
+      userId,
+      query.route as string | undefined,
+    );
+    const order =
+      sort === 'quantity'
+        ? 'quantity DESC,amount DESC,code'
+        : 'amount DESC,quantity DESC,code';
+    let rows: MetricsRow[];
+    try {
+      rows = await this.db.query(
+        `WITH Ranking AS (
+        SELECT v.ClientCode AS code,MAX(v.ClientName) AS name,
+          SUM(v.Amount) AS amount,SUM(v.Quantity) AS quantity,COUNT(*) AS records
+        FROM dbo.VWchatbot_METRICAS_COMPRAS v
+        WHERE v.PurchaseDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
+          AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
+            WHERE cr.ClientCode=v.ClientCode AND cr.Route=@0
+            AND cr.Since<=CAST(@3 AS date) AND (cr.Until IS NULL OR cr.Until>=CAST(@3 AS date)))
+        GROUP BY v.ClientCode
+      ) SELECT TOP(50) *,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
+        COUNT(*) OVER() AS totalClients,SUM(records) OVER() AS totalRecords
+        FROM Ranking ORDER BY ${order}`,
+        [route, period.from, period.to, today],
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'No fue posible consultar las métricas. Revisa la conexión y la migración 015.',
+      );
+    }
+    const total = rows[0];
+    return {
+      route,
+      month: period.from.slice(0, 7),
+      ...period,
+      updatedAt: new Date().toISOString(),
+      sort,
+      source: 'Datos ficticios de demostración',
+      limit: 50,
+      totals: {
+        amount: Number(total?.totalAmount ?? 0),
+        quantity: Number(total?.totalQuantity ?? 0),
+        clients: Number(total?.totalClients ?? 0),
+        records: Number(total?.totalRecords ?? 0),
+      },
+      rows: rows.map((row) => ({
+        code: row.code,
+        name: row.name,
+        amount: Number(row.amount),
+        quantity: Number(row.quantity),
+        records: Number(row.records),
+      })),
+    };
+  }
+}

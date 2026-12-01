@@ -58,6 +58,7 @@ test(
         .query(
           readFileSync('database/academic/015_metricas_compras.sql', 'utf8'),
         );
+      await db.request().batch(readFileSync('database/academic/018_metricas_productos.sql', 'utf8'));
       const env = {
         ...process.env,
         NODE_ENV: 'test',
@@ -166,6 +167,22 @@ test(
         expected.recordset.reduce((sum, row) => sum + row.Cantidad, 0),
       );
       assert.equal(result.data.totals.records, expected.recordset.length);
+      assert.equal((await call('/metrics/products?month=2026-11')).status, 401);
+      assert.equal((await call('/metrics/products?month=2026-11&route=S01', user)).status, 403);
+      assert.equal((await call('/metrics/products?month=2099-01', user)).status, 400);
+      const products = await call('/metrics/products?month=2026-11', user);
+      assert.equal(products.status, 200);
+      assert.equal(products.data.route, 'S08');
+      assert.equal(products.data.limit, 10);
+      assert.ok(products.data.rows.length > 0);
+      assert.equal(products.data.totals.amount, result.data.totals.amount);
+      assert.equal(products.data.totals.quantity, result.data.totals.quantity);
+      assert.equal(products.data.totals.records, result.data.totals.records);
+      for (const [index, product] of products.data.rows.entries()) {
+        assert.match(product.lastSale, /^\d{4}-\d{2}-\d{2}$/);
+        assert.ok(index === 0 || products.data.rows[index - 1].quantity >= product.quantity);
+      }
+      assert.equal((await call('/metrics/products?month=2000-01', user)).data.rows.length, 0);
       // La fecha corresponde a la última venta válida del cliente dentro del mes consultado.
       for (const client of result.data.rows) {
         const dates = expected.recordset.filter(row => row.Codigo === client.code).map(row => row.Fecha).sort();
@@ -190,6 +207,7 @@ test(
         0,
       );
       await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: null });
+      assert.equal((await call('/metrics/products?month=2026-11', user)).status, 403);
       assert.equal(
         (await call('/metrics/purchases?month=2026-11', user)).status,
         403,

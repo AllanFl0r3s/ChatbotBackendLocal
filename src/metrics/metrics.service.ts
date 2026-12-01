@@ -21,6 +21,11 @@ type MetricsRow = {
   totalRecords: number;
 };
 
+type ProductRow = Omit<MetricsRow, 'lastPurchase' | 'totalClients'> & {
+  lastSale: string;
+  totalProducts: number;
+};
+
 /** Valida el período y limita las consultas del mes actual al día de Honduras. */
 export function metricsPeriod(month: unknown, today: string) {
   if (
@@ -47,17 +52,10 @@ export class MetricsService {
 
   /** Autoriza cada petición; agrupa y calcula importes con decimales SQL. */
   async ranking(userId: number, query: Record<string, unknown>) {
-    const today = todayInHonduras();
-    const period = metricsPeriod(query.month ?? today.slice(0, 7), today);
     const sort = query.sort ?? 'amount';
     if (!['amount', 'quantity'].includes(String(sort)))
       throw new BadRequestException('Ordena por monto o cantidad.');
-    if (query.route !== undefined && typeof query.route !== 'string')
-      throw new BadRequestException('Ruta inválida.');
-    const route = await this.access.resolve(
-      userId,
-      query.route as string | undefined,
-    );
+    const { today, period, route } = await this.context(userId, query);
     const order =
       sort === 'quantity'
         ? 'quantity DESC,amount DESC,code'
@@ -109,5 +107,47 @@ export class MetricsService {
         lastPurchase: row.lastPurchase,
       })),
     };
+  }
+
+  /** Ordena los diez productos con más unidades vendidas a clientes de la ruta vigente. */
+  async products(userId: number, query: Record<string, unknown>) {
+    const { today, period, route } = await this.context(userId, query);
+    let rows: ProductRow[];
+    try {
+      rows = await this.db.query(`WITH Ranking AS (
+        SELECT v.ProductCode AS code,MAX(v.ProductName) AS name,
+          SUM(v.Quantity) AS quantity,SUM(v.Amount) AS amount,COUNT(*) AS records,
+          CONVERT(varchar(10),MAX(v.SaleDate),23) AS lastSale
+        FROM dbo.VWchatbot_METRICAS_PRODUCTOS v
+        WHERE v.SaleDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
+          AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
+            WHERE cr.ClientCode=v.ClientCode AND cr.Route=@0
+            AND cr.Since<=CAST(@3 AS date) AND (cr.Until IS NULL OR cr.Until>=CAST(@3 AS date)))
+        GROUP BY v.ProductCode
+      ) SELECT TOP(10) *,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
+        COUNT(*) OVER() AS totalProducts,SUM(records) OVER() AS totalRecords
+        FROM Ranking ORDER BY quantity DESC,amount DESC,code`,
+      [route, period.from, period.to, today]);
+    } catch {
+      throw new ServiceUnavailableException('No fue posible consultar los productos. Revisa la conexión y la migración 018.');
+    }
+    const total = rows[0];
+    return {
+      route, month: period.from.slice(0, 7), ...period, sort: 'quantity' as const,
+      updatedAt: new Date().toISOString(), source: 'Datos ficticios de demostración', limit: 10,
+      totals: { amount: Number(total?.totalAmount ?? 0), quantity: Number(total?.totalQuantity ?? 0),
+        products: Number(total?.totalProducts ?? 0), records: Number(total?.totalRecords ?? 0) },
+      rows: rows.map(row => ({ code: row.code, name: row.name, quantity: Number(row.quantity),
+        amount: Number(row.amount), records: Number(row.records), lastSale: row.lastSale })),
+    };
+  }
+
+  /** Comparte filtros y autorización sin confiar en la ruta guardada en el navegador. */
+  private async context(userId: number, query: Record<string, unknown>) {
+    const today = todayInHonduras();
+    const period = metricsPeriod(query.month ?? today.slice(0, 7), today);
+    if (query.route !== undefined && typeof query.route !== 'string') throw new BadRequestException('Ruta inválida.');
+    const route = await this.access.resolve(userId, query.route as string | undefined);
+    return { today, period, route };
   }
 }

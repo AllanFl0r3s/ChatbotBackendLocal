@@ -142,7 +142,8 @@ test(
       assert.equal(result.data.route, 'S08');
       assert.ok(result.data.rows.length > 0);
       const expected = await db.request()
-        .query(`SELECT s.Cantidad,s.PrecioUnitario,s.Impuesto,s.DescuentoNormal,s.DescuentoEspecial,c.Codigo
+        .query(`SELECT s.Cantidad,s.PrecioUnitario,s.Impuesto,s.DescuentoNormal,s.DescuentoEspecial,c.Codigo,
+        CONVERT(varchar(10),s.Fecha,23) AS Fecha
       FROM academico.Ventas s JOIN academico.Clientes c ON c.Id=s.ClienteId
       WHERE c.Activo=1 AND s.Cantidad>0 AND s.PrecioUnitario>0 AND s.Fecha BETWEEN '20261101' AND '20261130'
       AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr WHERE cr.ClientCode=c.Codigo AND cr.Route='S08'
@@ -165,6 +166,12 @@ test(
         expected.recordset.reduce((sum, row) => sum + row.Cantidad, 0),
       );
       assert.equal(result.data.totals.records, expected.recordset.length);
+      // La fecha corresponde a la última venta válida del cliente dentro del mes consultado.
+      for (const client of result.data.rows) {
+        const dates = expected.recordset.filter(row => row.Codigo === client.code).map(row => row.Fecha).sort();
+        assert.equal(client.lastPurchase, dates.at(-1));
+        assert.match(client.lastPurchase, /^\d{4}-\d{2}-\d{2}$/);
+      }
       for (const sort of ['amount', 'quantity']) {
         const sorted = await call(
           '/metrics/purchases?month=2026-11&sort=' + sort,

@@ -58,6 +58,7 @@ describe('Métricas de compras por ruta', () => {
           amount: 120.05,
           quantity: 3.5,
           records: 2,
+          lastPurchase: '2026-11-29',
           totalAmount: 120.05,
           totalQuantity: 3.5,
           totalClients: 1,
@@ -77,6 +78,7 @@ describe('Métricas de compras por ruta', () => {
         amount: 120.05,
         quantity: 3.5,
         records: 2,
+        lastPurchase: '2026-11-29',
       });
       expect(result.totals).toEqual({
         amount: 120.05,

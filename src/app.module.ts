@@ -20,11 +20,13 @@ import { VisitsModule } from './visits/visits.module';
 import { DemoFeedbackModule } from './demo-feedback/demo-feedback.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ClientsModule } from './clients/clients.module';
+import { SalesModule } from './sales/sales.module';
 
 @Module({
   imports: [
     MetricsModule,
     ClientsModule,
+    SalesModule,
     ConfigModule.forRoot({
       isGlobal: true,
       // Conserva compatibilidad con el legacy (src/.env), pero permite usar

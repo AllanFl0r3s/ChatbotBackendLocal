@@ -167,6 +167,24 @@ test(
         expected.recordset.reduce((sum, row) => sum + row.Cantidad, 0),
       );
       assert.equal(result.data.totals.records, expected.recordset.length);
+      assert.equal((await call('/metrics/sales.pdf?month=2026-11')).status, 401);
+      assert.equal((await call('/metrics/sales.pdf?month=2026-11&userId=1', user)).status, 400);
+      assert.equal((await call('/metrics/sales.pdf?month=2099-01', user)).status, 400);
+      for (const view of ['clients', 'products']) {
+        const pdf = await fetch(base + '/metrics/sales.pdf?month=2026-11&view=' + view,
+          { headers: { Authorization: `Bearer ${user}` } });
+        assert.equal(pdf.status, 200);
+        assert.match(pdf.headers.get('content-type'), /application\/pdf/);
+        assert.equal(pdf.headers.get('cache-control'), 'no-store');
+        assert.match(pdf.headers.get('content-disposition'), /attachment; filename="ventas-S08-2026-11-/);
+        const buffer = Buffer.from(await pdf.arrayBuffer());
+        assert.equal(buffer.subarray(0, 5).toString(), '%PDF-');
+        if (process.env.PDF_SAMPLE_DIR) {
+          const fs = require('node:fs'), path = require('node:path');
+          fs.mkdirSync(process.env.PDF_SAMPLE_DIR, { recursive: true });
+          fs.writeFileSync(path.join(process.env.PDF_SAMPLE_DIR, `ventas-S08-${view}.pdf`), buffer);
+        }
+      }
       assert.equal((await call('/metrics/products?month=2026-11')).status, 401);
       assert.equal((await call('/metrics/products?month=2026-11&route=S01', user)).status, 403);
       assert.equal((await call('/metrics/products?month=2099-01', user)).status, 400);
@@ -207,6 +225,7 @@ test(
         0,
       );
       await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: null });
+      assert.equal((await call('/metrics/sales.pdf?month=2026-11', user)).status, 403);
       assert.equal((await call('/metrics/products?month=2026-11', user)).status, 403);
       assert.equal(
         (await call('/metrics/purchases?month=2026-11', user)).status,

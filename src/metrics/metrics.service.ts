@@ -14,6 +14,7 @@ type MetricsRow = {
   amount: number;
   quantity: number;
   records: number;
+  lastPurchase: string;
   totalAmount: number;
   totalQuantity: number;
   totalClients: number;
@@ -66,7 +67,8 @@ export class MetricsService {
       rows = await this.db.query(
         `WITH Ranking AS (
         SELECT v.ClientCode AS code,MAX(v.ClientName) AS name,
-          SUM(v.Amount) AS amount,SUM(v.Quantity) AS quantity,COUNT(*) AS records
+          SUM(v.Amount) AS amount,SUM(v.Quantity) AS quantity,COUNT(*) AS records,
+          CONVERT(varchar(10),MAX(v.PurchaseDate),23) AS lastPurchase
         FROM dbo.VWchatbot_METRICAS_COMPRAS v
         WHERE v.PurchaseDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
           AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
@@ -104,6 +106,7 @@ export class MetricsService {
         amount: Number(row.amount),
         quantity: Number(row.quantity),
         records: Number(row.records),
+        lastPurchase: row.lastPurchase,
       })),
     };
   }

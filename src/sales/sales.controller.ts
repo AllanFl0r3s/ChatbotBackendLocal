@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SalesService } from './sales.service';
+import { OperationalWriterGuard } from '../auth/guards/operational-writer.guard';
 
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(AuthGuard('jwt'), OperationalWriterGuard)
 @Controller('sales')
 export class SalesController {
   constructor(private readonly service: SalesService) {}

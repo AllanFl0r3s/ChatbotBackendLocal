@@ -3,11 +3,14 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { deploymentConfig } from './deployment.config';
+import { securityHeaders } from './security/security-headers';
 
 async function bootstrap() {
   // Validar antes de que Nest abra las conexiones de las dos bases.
   const deployment = deploymentConfig(process.env);
   const app = await NestFactory.create(AppModule);
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  app.use(securityHeaders(process.env.NODE_ENV === 'production'));
 
   app.useGlobalPipes(
     new ValidationPipe({

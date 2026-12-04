@@ -29,7 +29,7 @@ test(
       ...config,
       database: 'DW_ISTMA_WEEK7_CI',
     }).connect();
-    let child, admin, userId;
+    let child, admin, userId, adminId, originalAdminRoute;
     const base = 'http://127.0.0.1:3024';
     const call = async (path, token, method = 'GET', body) => {
       const r = await fetch(base + path, {
@@ -117,6 +117,9 @@ test(
       userId = accounts.data.find(
         (account) => account.usuario === 'ci.vendedor',
       ).id;
+      const adminAccount = accounts.data.find(account => account.usuario === 'ci.admin');
+      adminId = adminAccount.id; originalAdminRoute = adminAccount.rutaCodigo;
+      assert.equal((await call('/users/' + adminId, admin, 'PATCH', { rutaCodigo: null })).status, 200);
       assert.equal(
         (await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: 'S08' }))
           .status,
@@ -196,6 +199,40 @@ test(
       assert.equal(products.data.totals.amount, result.data.totals.amount);
       assert.equal(products.data.totals.quantity, result.data.totals.quantity);
       assert.equal(products.data.totals.records, result.data.totals.records);
+      // Administracion consulta sin ruta propia; vendedor/supervisor no heredan ese permiso.
+      const global = await call('/metrics/purchases?month=2026-11', admin);
+      assert.equal(global.status, 200); assert.equal(global.data.route, 'ALL');
+      const globalExpected = (await db.request().query(`SELECT COUNT(*) AS records,SUM(v.Amount) AS amount,SUM(v.Quantity) AS quantity
+        FROM dbo.VWchatbot_METRICAS_COMPRAS v WHERE v.PurchaseDate BETWEEN '20261101' AND '20261130'
+        AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr WHERE cr.ClientCode=v.ClientCode
+          AND cr.Route IN ('S01','S02','S03','S04','S05','S06','S07','S08','S09','S10')
+          AND cr.Since<=CONVERT(date,DATEADD(hour,-6,SYSUTCDATETIME()))
+          AND (cr.Until IS NULL OR cr.Until>=CONVERT(date,DATEADD(hour,-6,SYSUTCDATETIME()))))`)).recordset[0];
+      assert.equal(global.data.totals.amount, Number(globalExpected.amount));
+      assert.equal(global.data.totals.quantity, Number(globalExpected.quantity));
+      assert.equal(global.data.totals.records, globalExpected.records);
+      assert.ok(global.data.totals.records > result.data.totals.records);
+      const selectedAdmin = await call('/metrics/purchases?month=2026-11&route=S08', admin);
+      assert.equal(selectedAdmin.status, 200); assert.deepEqual(selectedAdmin.data.totals, result.data.totals);
+      const globalProducts = await call('/metrics/products?month=2026-11&route=ALL', admin);
+      assert.equal(globalProducts.status, 200); assert.equal(globalProducts.data.route, 'ALL');
+      assert.equal(globalProducts.data.totals.amount, global.data.totals.amount);
+      const supervisor = await login('ci.supervisor');
+      for (const token of [user, supervisor]) for (const path of ['purchases','products','sales.pdf']) {
+        assert.equal((await call('/metrics/' + path + '?month=2026-11&route=ALL', token)).status, 403);
+      }
+      assert.equal((await call('/metrics/products?month=2026-11&route=S99', admin)).status, 403);
+      for (const view of ['clients', 'products']) {
+        const pdf = await fetch(base + '/metrics/sales.pdf?month=2026-11&route=ALL&view=' + view,
+          {headers:{Authorization:`Bearer ${admin}`}});
+        assert.equal(pdf.status, 200); assert.match(pdf.headers.get('content-disposition'), /ventas-ALL-/);
+        const buffer = Buffer.from(await pdf.arrayBuffer()); assert.equal(buffer.subarray(0,5).toString(), '%PDF-');
+        if (process.env.PDF_SAMPLE_DIR) {
+          const fs=require('node:fs'),path=require('node:path'); fs.mkdirSync(process.env.PDF_SAMPLE_DIR,{recursive:true});
+          fs.writeFileSync(path.join(process.env.PDF_SAMPLE_DIR, 'admin-ALL-' + view + '.pdf'), buffer);
+        }
+      }
+      await call('/auth/logout', supervisor, 'POST', {});
       for (const [index, product] of products.data.rows.entries()) {
         assert.match(product.lastSale, /^\d{4}-\d{2}-\d{2}$/);
         assert.ok(index === 0 || products.data.rows[index - 1].quantity >= product.quantity);
@@ -236,6 +273,8 @@ test(
       try {
         if (admin && userId)
           await call('/users/' + userId, admin, 'PATCH', { rutaCodigo: 'S01' });
+        if (admin && adminId)
+          await call('/users/' + adminId, admin, 'PATCH', { rutaCodigo: originalAdminRoute ?? null });
       } finally {
         if (admin)
           await call('/auth/logout', admin, 'POST', {}).catch(() => {});

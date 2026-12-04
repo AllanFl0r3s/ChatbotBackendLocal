@@ -70,7 +70,7 @@ export class MetricsService {
         FROM dbo.VWchatbot_METRICAS_COMPRAS v
         WHERE v.PurchaseDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
           AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
-            WHERE cr.ClientCode=v.ClientCode AND cr.Route=@0
+            WHERE cr.ClientCode=v.ClientCode AND (cr.Route=@0 OR (@0='ALL' AND cr.Route IN ('S01','S02','S03','S04','S05','S06','S07','S08','S09','S10')))
             AND cr.Since<=CAST(@3 AS date) AND (cr.Until IS NULL OR cr.Until>=CAST(@3 AS date)))
         GROUP BY v.ClientCode
       ) SELECT TOP(50) *,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
@@ -121,7 +121,7 @@ export class MetricsService {
         FROM dbo.VWchatbot_METRICAS_PRODUCTOS v
         WHERE v.SaleDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
           AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
-            WHERE cr.ClientCode=v.ClientCode AND cr.Route=@0
+            WHERE cr.ClientCode=v.ClientCode AND (cr.Route=@0 OR (@0='ALL' AND cr.Route IN ('S01','S02','S03','S04','S05','S06','S07','S08','S09','S10')))
             AND cr.Since<=CAST(@3 AS date) AND (cr.Until IS NULL OR cr.Until>=CAST(@3 AS date)))
         GROUP BY v.ProductCode
       ) SELECT TOP(10) *,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
@@ -147,7 +147,7 @@ export class MetricsService {
     const today = todayInHonduras();
     const period = metricsPeriod(query.month ?? today.slice(0, 7), today);
     if (query.route !== undefined && typeof query.route !== 'string') throw new BadRequestException('Ruta inválida.');
-    const route = await this.access.resolve(userId, query.route as string | undefined);
+    const route = await this.access.resolveReport(userId, query.route as string | undefined);
     return { today, period, route };
   }
 }

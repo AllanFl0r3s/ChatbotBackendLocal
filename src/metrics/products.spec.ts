@@ -2,11 +2,11 @@ import { BadRequestException, ForbiddenException, ServiceUnavailableException } 
 import { MetricsService } from './metrics.service';
 
 describe('Top de productos vendidos', () => {
-  const access = { resolve: jest.fn() }, db = { query: jest.fn() };
+  const access = { resolveReport: jest.fn() }, db = { query: jest.fn() };
   let service: MetricsService;
   beforeEach(() => {
     jest.resetAllMocks(); jest.useFakeTimers().setSystemTime(new Date('2026-11-30T18:00:00Z'));
-    access.resolve.mockResolvedValue('S01'); db.query.mockResolvedValue([]);
+    access.resolveReport.mockResolvedValue('S01'); db.query.mockResolvedValue([]);
     service = new MetricsService(access as any, db as any);
   });
   afterEach(() => jest.useRealTimers());
@@ -16,9 +16,9 @@ describe('Top de productos vendidos', () => {
     expect(db.query).not.toHaveBeenCalled();
   });
   it('no lee datos si no hay permiso para la ruta', async () => {
-    access.resolve.mockRejectedValue(new ForbiddenException());
+    access.resolveReport.mockRejectedValue(new ForbiddenException());
     await expect(service.products(2, { route: 'S02' })).rejects.toBeInstanceOf(ForbiddenException);
-    expect(access.resolve).toHaveBeenCalledWith(2, 'S02'); expect(db.query).not.toHaveBeenCalled();
+    expect(access.resolveReport).toHaveBeenCalledWith(2, 'S02'); expect(db.query).not.toHaveBeenCalled();
   });
   it('devuelve cantidad, monto y fecha y conserva totales de todos los productos', async () => {
     db.query.mockResolvedValue([{ code: 'PT990000001', name: 'Agua Quartz 600 ml', amount: '125.05',

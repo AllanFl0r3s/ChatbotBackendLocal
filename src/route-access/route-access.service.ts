@@ -39,4 +39,16 @@ export class RouteAccessService {
     if (!route || !routes.includes(route)) throw new ForbiddenException('No tienes permiso para esa ruta o no tienes una ruta asignada.');
     return route;
   }
+
+  /** Solo los reportes permiten a administracion elegir cualquier ruta o el total. */
+  async resolveReport(userId: number, requested?: string): Promise<string> {
+    let user: User | null;
+    try { user = await this.users.findOne({ where: { id: userId } }); }
+    catch { throw new ServiceUnavailableException('No fue posible verificar el acceso al reporte.'); }
+    if (!user?.estado || ![1, 2, 3].includes(user.roleId)) throw new ForbiddenException('La cuenta no esta disponible para reportes.');
+    if (user.roleId !== 1) return this.resolve(userId, requested);
+    const route = (requested ?? 'ALL').trim().toUpperCase();
+    if (route !== 'ALL' && !USER_ROUTES.includes(route)) throw new ForbiddenException('Selecciona una ruta valida para el reporte.');
+    return route;
+  }
 }

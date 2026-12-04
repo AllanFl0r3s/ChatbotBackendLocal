@@ -22,7 +22,7 @@ test('SQL: top 10, desempates, totales completos y exclusión de otra ruta y mes
     const migration = readFileSync('database/academic/018_metricas_productos.sql', 'utf8');
     await db.request().batch(migration); await db.request().batch(migration);
     transaction = new sql.Transaction(db); await transaction.begin();
-    const service = new MetricsService({ resolve: async () => 'S01' }, { query: async (statement, args) => {
+    const service = new MetricsService({ resolveReport: async () => 'S01' }, { query: async (statement, args) => {
       const request = new sql.Request(transaction);
       args.forEach((value, index) => request.input(String(index), value));
       return (await request.query(statement)).recordset;

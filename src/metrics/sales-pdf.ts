@@ -11,10 +11,10 @@ const date = (value: string) => value.split('-').reverse().join('/');
 const text = (value: string) => value.normalize('NFC').replace(/[\u2010-\u2015]/g, '-').replace(/[^\x20-\x7e\xa0-\xff\u20ac]/g, '?');
 
 /** Dibuja un resumen paginado sin depender del navegador ni de imágenes externas. */
-export function renderSalesPdf(seller: { nombre: string; usuario?: string | null }, report: SalesReport, territory: string): Promise<Buffer> {
+export function renderSalesPdf(seller: { nombre: string; usuario?: string | null; roleId?: number }, report: SalesReport, territory: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 36, bufferPages: true,
-      info: { Title: `Reporte de ventas ${report.route} ${report.month}`, Author: 'Istmania', Subject: 'Demostración académica' } });
+      info: { Title: `Reporte de ventas ${territory} ${report.month}`, Author: 'Istmania', Subject: 'Demostración académica' } });
     const chunks: Buffer[] = [];
     doc.on('data', chunk => chunks.push(chunk)); doc.on('error', reject);
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -32,7 +32,7 @@ export function renderSalesPdf(seller: { nombre: string; usuario?: string | null
         doc.font('Helvetica').fontSize(10).text(products ? 'Productos más vendidos' : 'Ventas por pulpería', 218, 55, { width: 340 });
       };
       header();
-      doc.fillColor(MUTED).fontSize(9).text('VENDEDOR', 36, 110);
+      doc.fillColor(MUTED).fontSize(9).text(seller.roleId === 1 ? 'ADMINISTRADOR' : 'VENDEDOR', 36, 110);
       doc.fillColor(INK).font('Helvetica-Bold').fontSize(13).text(text(seller.nombre), 36, 124, { width });
       doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Usuario: ${text(seller.usuario || '-')}  |  Ruta: ${text(territory)}`, 36, doc.y + 6, { width });
       doc.text(`Período: ${date(report.from)} al ${date(report.to)}`, 36, doc.y + 5, { width });
@@ -90,7 +90,7 @@ export function renderSalesPdf(seller: { nombre: string; usuario?: string | null
       const pages = doc.bufferedPageRange();
       for (let index = 0; index < pages.count; index++) {
         doc.switchToPage(index);
-        doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(`Istmania  |  ${report.month}  |  ${report.route}`, 36, doc.page.height - 54, { lineBreak: false });
+        doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(`Istmania  |  ${report.month}  |  ${text(territory)}`, 36, doc.page.height - 54, { lineBreak: false });
         doc.text(`Página ${index + 1} de ${pages.count}`, doc.page.width - 150, doc.page.height - 54, { width: 114, align: 'right', lineBreak: false });
       }
       doc.end();

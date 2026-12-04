@@ -6,13 +6,13 @@ import {
 import { MetricsService, metricsPeriod } from './metrics.service';
 
 describe('Métricas de compras por ruta', () => {
-  const access = { resolve: jest.fn() },
+  const access = { resolveReport: jest.fn() },
     db = { query: jest.fn() };
   let service: MetricsService;
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers().setSystemTime(new Date('2026-11-30T18:00:00Z'));
-    access.resolve.mockResolvedValue('S01');
+    access.resolveReport.mockResolvedValue('S01');
     db.query.mockResolvedValue([]);
     service = new MetricsService(access as any, db as any);
   });
@@ -35,11 +35,11 @@ describe('Métricas de compras por ruta', () => {
     },
   );
   it('no consulta compras cuando la ruta está revocada o se pide otra ruta', async () => {
-    access.resolve.mockRejectedValue(new ForbiddenException('Sin permiso'));
+    access.resolveReport.mockRejectedValue(new ForbiddenException('Sin permiso'));
     await expect(service.ranking(2, { route: 'S02' })).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(access.resolve).toHaveBeenCalledWith(2, 'S02');
+    expect(access.resolveReport).toHaveBeenCalledWith(2, 'S02');
     expect(db.query).not.toHaveBeenCalled();
   });
   it('rechaza órdenes no admitidos en lugar de interpolarlos en SQL', async () => {

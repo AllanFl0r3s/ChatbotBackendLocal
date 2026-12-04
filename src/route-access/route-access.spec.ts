@@ -39,4 +39,27 @@ describe('Asignaciones de rutas guardadas por administración', () => {
     findOne.mockRejectedValueOnce(new Error('private SQL details'));
     await expect(access.resolve(12)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+  it('administrador sin ruta consulta todas o una ruta solo en reportes', async () => {
+    user = { ...user, roleId: 1, rutaGestionada: true, rutaCodigo: null };
+    await expect(access.resolveReport(12)).resolves.toBe('ALL');
+    await expect(access.resolveReport(12, 's02')).resolves.toBe('S02');
+    await expect(access.resolveReport(12, 'S99')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolve(12, 'S02')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it.each([2, 3])('rol %s conserva su ruta y no puede consultar todas ni otras', async roleId => {
+    user = { ...user, roleId, rutaGestionada: true, rutaCodigo: 'S01' };
+    await expect(access.resolveReport(12)).resolves.toBe('S01');
+    await expect(access.resolveReport(12, 'ALL')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolveReport(12, 'S02')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('revoca el alcance global al cambiar el rol, desactivar la cuenta o fallar SQL', async () => {
+    user.roleId = 1;
+    await expect(access.resolveReport(12)).resolves.toBe('ALL');
+    user.roleId = 2;
+    await expect(access.resolveReport(12, 'ALL')).rejects.toBeInstanceOf(ForbiddenException);
+    user.roleId = 1; user.estado = false;
+    await expect(access.resolveReport(12)).rejects.toBeInstanceOf(ForbiddenException);
+    findOne.mockRejectedValueOnce(new Error('SQL'));
+    await expect(access.resolveReport(12)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
 });

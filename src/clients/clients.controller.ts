@@ -14,7 +14,7 @@ export class ClientsController {
     return this.service.context(Number(req.user.userId));
   }
 
-  /** El JWT identifica al creador; el cuerpo solo contiene nombre, zona y solicitud. */
+  /** El JWT identifica al creador; el cuerpo admite ubicación opcional, nunca ruta ni identidad. */
   @Post()
   create(@Req() req: { user: { userId: number } }, @Body() body: unknown) {
     return this.service.create(Number(req.user.userId), body);

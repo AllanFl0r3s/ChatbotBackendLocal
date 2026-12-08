@@ -25,6 +25,7 @@ export class MetricsController {
 
   /** La identidad proviene del JWT; el cliente no decide qué usuario consulta. */
   @Get('purchases')
+  @Header('Cache-Control', 'no-store')
   ranking(
     @Req() req: { user: { userId: number } },
     @Query() query: Record<string, unknown>,

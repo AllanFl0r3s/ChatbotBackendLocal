@@ -79,6 +79,8 @@ describe('Métricas de compras por ruta', () => {
         quantity: 3.5,
         records: 2,
         lastPurchase: '2026-11-29',
+        zone: null,
+        location: null,
       });
       expect(result.totals).toEqual({
         amount: 120.05,
@@ -94,5 +96,12 @@ describe('Métricas de compras por ruta', () => {
     await expect(service.ranking(2, {})).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
+  });
+  it('incluye el punto y la colonia de los clientes del reporte autorizado', async () => {
+    db.query.mockResolvedValue([{code: 'CLI-051', name: 'Prueba', amount: 10, quantity: 1, records: 1,
+      zone: 'Colonia de prueba', latitude: '15.500000', longitude: '-88.030000', accuracy: '12.50'}]);
+    const report = await service.ranking(2, {});
+    expect(report.rows[0].zone).toBe('Colonia de prueba');
+    expect(report.rows[0].location).toEqual({latitude: 15.5, longitude: -88.03, accuracy: 12.5});
   });
 });

@@ -19,6 +19,10 @@ type MetricsRow = {
   totalQuantity: number;
   totalClients: number;
   totalRecords: number;
+  zone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy?: number | null;
 };
 
 type ProductRow = Omit<MetricsRow, 'lastPurchase' | 'totalClients'> & {
@@ -73,9 +77,11 @@ export class MetricsService {
             WHERE cr.ClientCode=v.ClientCode AND (cr.Route=@0 OR (@0='ALL' AND cr.Route IN ('S01','S02','S03','S04','S05','S06','S07','S08','S09','S10')))
             AND cr.Since<=CAST(@3 AS date) AND (cr.Until IS NULL OR cr.Until>=CAST(@3 AS date)))
         GROUP BY v.ClientCode
-      ) SELECT TOP(50) *,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
+      ) SELECT TOP(50) Ranking.*,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
         COUNT(*) OVER() AS totalClients,SUM(records) OVER() AS totalRecords
-        FROM Ranking ORDER BY ${order}`,
+        ,a.Zona AS zone,a.Latitud AS latitude,a.Longitud AS longitude,a.PrecisionMetros AS accuracy
+        FROM Ranking LEFT JOIN academico.Clientes c ON c.Codigo=Ranking.code
+        LEFT JOIN academico.ClienteAlta a ON a.ClienteId=c.Id ORDER BY ${order}`,
         [route, period.from, period.to, today],
       );
     } catch {
@@ -105,6 +111,11 @@ export class MetricsService {
         quantity: Number(row.quantity),
         records: Number(row.records),
         lastPurchase: row.lastPurchase,
+        zone: row.zone ?? null,
+        location: row.latitude == null || row.longitude == null ? null : {
+          latitude: Number(row.latitude), longitude: Number(row.longitude),
+          ...(row.accuracy != null ? { accuracy: Number(row.accuracy) } : {}),
+        },
       })),
     };
   }

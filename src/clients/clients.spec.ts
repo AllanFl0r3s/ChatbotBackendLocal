@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
-import { clientInput, ClientsService } from './clients.service';
+import { clientInput, clientLocation, ClientsService } from './clients.service';
 
 describe('Alta de clientes por ruta', () => {
   const input = { nombre: ' Pulpería Prueba ', zona: ' Colonia Prueba ', requestId: 'bce3f126-19d5-4447-8012-6f82ed4eb686' };
@@ -26,9 +26,25 @@ describe('Alta de clientes por ruta', () => {
   it('usa parámetros SQL y la ruta actual del servidor', async () => {
     const created = { code: 'CLI-051', route: 'S01' };
     db.query.mockResolvedValue([created]);
-    expect(await service.create(2, input)).toEqual(created);
+    expect(await service.create(2, input)).toEqual({ ...created, location: null });
     expect(access.resolve).toHaveBeenCalledWith(2);
-    expect(db.query.mock.calls[0][1]).toEqual([2, 'S01', 'Pulpería Prueba', 'Colonia Prueba', input.requestId]);
+    expect(db.query.mock.calls[0][1]).toEqual([2, 'S01', 'Pulpería Prueba', 'Colonia Prueba', input.requestId, null, null, null]);
+  });
+  it.each([{latitude: 91, longitude: 0}, {latitude: 0, longitude: -181}, {latitude: '15', longitude: -88},
+    {latitude: null, longitude: 0}, {latitude: NaN, longitude: 0}, {latitude: 0, longitude: Infinity},
+    {latitude: 0}, [], 'texto', {latitude: 0, longitude: 0, accuracy: -1},
+    {latitude: 0, longitude: 0, accuracy: 10000001}, {latitude: 0, longitude: 0, ruta: 'S02'}])(
+    'rechaza ubicación manipulada antes de escribir %p', async location => {
+      await expect(service.create(2, { ...input, location })).rejects.toBeInstanceOf(BadRequestException);
+      expect(db.query).not.toHaveBeenCalled();
+    });
+  it('acepta coordenadas cero y normaliza la precisión que se guarda en SQL', async () => {
+    expect(clientLocation({latitude: 0, longitude: 0})).toEqual({latitude: 0, longitude: 0});
+    const location = {latitude: 15.50012345, longitude: -88.03012345, accuracy: 7.123};
+    db.query.mockResolvedValue([{code: 'CLI-051', route: 'S01', latitude: 15.500123, longitude: -88.030123, accuracy: 7.12}]);
+    const saved = await service.create(2, {...input, location});
+    expect(saved.location).toMatchObject({latitude: 15.500123, longitude: -88.030123, accuracy: 7.12});
+    expect(db.query.mock.calls[0][1].slice(-3)).toEqual([15.500123, -88.030123, 7.12]);
   });
   it('distingue duplicados de fallos SQL sin exponer detalles internos', async () => {
     db.query.mockRejectedValue({ driverError: { number: 53010 } });

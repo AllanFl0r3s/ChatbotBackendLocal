@@ -28,4 +28,24 @@ describe('Registro de ventas de la ruta', () => {
     db.query.mockRejectedValue({driverError:{number:53210}});await expect(service.create(2,input)).rejects.toBeInstanceOf(ForbiddenException);
     db.query.mockRejectedValue(new Error('Detalles privados'));await expect(service.create(2,input)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+  it('distingue falta de existencias de un error de conexión', async () => {
+    db.query.mockRejectedValue({driverError:{number:53410}});
+    try { await service.create(2,input); fail('Debió rechazar la venta'); }
+    catch (error) {
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error.getResponse()).toMatchObject({code:'INSUFFICIENT_STOCK'});
+    }
+    db.query.mockRejectedValue({driverError:{number:53411}});
+    await expect(service.create(2,input)).rejects.toBeInstanceOf(ConflictException);
+  });
+  it('incluye saldo y mínimo solo de la bodega configurada para ventas', async () => {
+    db.query.mockImplementation((query: string) => {
+      if (query.includes('VWchatbot_VENTA_BODEGA')) return [{code:'DEMO-CENTRAL',name:'Central'}];
+      if (query.includes('VWchatbot_VENTA_INVENTARIO')) return [{code:'PT990000006',available:'12.000',minimum:'10.000',unitPrice:'27.99'}];
+      return [{code:'CLI-001',name:'Cliente'}];
+    });
+    const options=await service.options(2);
+    expect(options.warehouse.code).toBe('DEMO-CENTRAL');
+    expect(options.products[0]).toMatchObject({available:12,minimum:10});
+  });
 });

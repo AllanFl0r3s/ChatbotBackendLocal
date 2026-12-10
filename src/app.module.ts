@@ -22,9 +22,11 @@ import { MetricsModule } from './metrics/metrics.module';
 import { ClientsModule } from './clients/clients.module';
 import { SalesModule } from './sales/sales.module';
 import { AuditModule } from './audit/audit.module';
+import { OperationsModule } from './operations/operations.module';
 
 @Module({
   imports: [
+    OperationsModule,
     MetricsModule,
     ClientsModule,
     SalesModule,

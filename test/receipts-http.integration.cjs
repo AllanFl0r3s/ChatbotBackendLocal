@@ -173,6 +173,7 @@ test('comprobantes privados, contenido validado y auditoria atomica con SQL real
       for (const requestId of requests) await db.request().input('request', sql.UniqueIdentifier, requestId).query(`
         SET XACT_ABORT ON; BEGIN TRANSACTION;
         DECLARE @id int=(SELECT VentaId FROM academico.VentaRegistro WHERE Solicitud=@request);
+        ${require('./helpers/restore-sale-inventory.cjs')}
         DELETE academico.ComprobantesVenta WHERE VentaId=@id;
         DELETE academico.AuditoriaComercial WHERE Registro=CONVERT(nvarchar(64),@id) AND Accion IN(N'VENTA_REGISTRADA',N'COMPROBANTE_ADJUNTADO');
         DELETE academico.VentaRegistro WHERE VentaId=@id; DELETE academico.Ventas WHERE Id=@id; COMMIT;`);

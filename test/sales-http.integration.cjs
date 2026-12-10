@@ -94,6 +94,7 @@ test('registrar 220 Energy cambia el top y el PDF sin duplicar la venta', {
         IF OBJECT_ID(N'academico.VentaRegistro',N'U') IS NOT NULL BEGIN
          SET XACT_ABORT ON; BEGIN TRANSACTION;
          DECLARE @id int=(SELECT VentaId FROM academico.VentaRegistro WHERE Solicitud=@request);
+         ${require('./helpers/restore-sale-inventory.cjs')}
          DELETE FROM academico.VentaRegistro WHERE VentaId=@id; DELETE FROM academico.Ventas WHERE Id=@id; COMMIT;
         END;`);
       await db.close();

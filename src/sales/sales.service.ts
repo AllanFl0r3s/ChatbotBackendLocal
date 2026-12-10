@@ -39,15 +39,19 @@ export class SalesService {
   async options(userId: number) {
     const route = await this.access.resolve(userId), today = todayInHonduras();
     try {
+      const warehouses = await this.db.query('SELECT WarehouseCode AS code,WarehouseName AS name FROM dbo.VWchatbot_VENTA_BODEGA');
+      if (warehouses.length !== 1) throw new Error('Bodega de ventas no disponible');
       const [clients, products] = await Promise.all([
         this.db.query(`SELECT DISTINCT ClientCode AS code,ClientName AS name FROM dbo.VWchatbot_CLIENTES_RUTA
           WHERE Route=@0 AND Since<=CAST(@1 AS date) AND (Until IS NULL OR Until>=CAST(@1 AS date)) ORDER BY name,code`, [route, today]),
-        this.db.query(`SELECT ProductCode AS code,ProductName AS name,CONVERT(varchar(30),UnitPrice) AS unitPrice
-          FROM dbo.VWchatbot_VENTA_PRODUCTOS ORDER BY name,code`),
+        this.db.query(`SELECT ProductCode AS code,ProductName AS name,CONVERT(varchar(30),UnitPrice) AS unitPrice,
+          Available AS available,Minimum AS minimum FROM dbo.VWchatbot_VENTA_INVENTARIO ORDER BY name,code`),
       ]);
       if (new Set(products.map((product: {code: string}) => product.code)).size !== products.length) throw new Error('Códigos ambiguos');
-      return { route, date: today, clients, products };
-    } catch { throw new ServiceUnavailableException('No fue posible cargar las pulperías y productos. Revisa la migración 019.'); }
+      return { route, date: today, warehouse: warehouses[0], clients,
+        products: products.map(product => ({ ...product, available: product.available == null ? null : Number(product.available),
+          minimum: product.minimum == null ? null : Number(product.minimum) })) };
+    } catch { throw new ServiceUnavailableException('No fue posible cargar pulperías, productos e inventario. Revisa la migración 024.'); }
   }
 
   /** Guarda una sola venta; la solicitud única evita duplicarla al reintentar un fallo de red. */
@@ -64,6 +68,8 @@ export class SalesService {
       if (number === 53210) throw new ForbiddenException('La pulpería ya no está disponible en tu ruta. Recarga los datos.');
       if (number === 53211) throw new ConflictException('El producto ya no está activo. Recarga el catálogo.');
       if (number === 53212) throw new ConflictException('Esta solicitud ya se usó con otros datos. Recarga la página.');
+      if (number === 53410) throw new ConflictException({statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Inventario insuficiente. Recarga las existencias y ajusta las unidades.'});
+      if (number === 53411) throw new ConflictException({statusCode: 409, code: 'INVENTORY_UNAVAILABLE', message: 'El producto no tiene inventario disponible en la bodega de ventas.'});
       throw new ServiceUnavailableException('No se pudo confirmar la venta. Reintenta con los mismos datos para evitar duplicados.');
     }
   }

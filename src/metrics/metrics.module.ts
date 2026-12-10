@@ -10,5 +10,6 @@ import { MetricsPdfService } from './metrics-pdf.service';
   imports: [RouteAccessModule, TypeOrmModule.forFeature([User])],
   controllers: [MetricsController],
   providers: [MetricsService, MetricsPdfService],
+  exports: [MetricsService],
 })
 export class MetricsModule {}

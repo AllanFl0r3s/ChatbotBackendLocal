@@ -1,4 +1,4 @@
-import { ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
@@ -8,7 +8,7 @@ import { securityHeaders } from './security/security-headers';
 async function bootstrap() {
   // Validar antes de que Nest abra las conexiones de las dos bases.
   const deployment = deploymentConfig(process.env);
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {logger:new ConsoleLogger({json:true})});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.use(securityHeaders(process.env.NODE_ENV === 'production'));
 

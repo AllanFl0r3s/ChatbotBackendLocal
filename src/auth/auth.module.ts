@@ -50,6 +50,7 @@ import { JwtStrategy } from './jwt.strategy';
     TypeOrmModule.forFeature([User, Role, Sesion]),
   ],
   controllers: [AuthController],
+  exports: [AuthSessionsService],
   providers: [AuthSessionsService, AuthService, JwtStrategy, RegisterPayloadGuard, PasswordRecoveryService, RecoveryMailService, RecoveryRateGuard],
 })
 export class AuthModule {}

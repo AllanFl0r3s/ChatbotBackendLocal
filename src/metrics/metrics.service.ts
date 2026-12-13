@@ -70,7 +70,8 @@ export class MetricsService {
         `WITH Ranking AS (
         SELECT v.ClientCode AS code,MAX(v.ClientName) AS name,
           SUM(v.Amount) AS amount,SUM(v.Quantity) AS quantity,COUNT(*) AS records,
-          CONVERT(varchar(10),MAX(v.PurchaseDate),23) AS lastPurchase
+          CONVERT(varchar(10),MAX(v.PurchaseDate),23) AS lastPurchase,
+          MAX(v.ClientZone) AS zone,MAX(v.Latitude) AS latitude,MAX(v.Longitude) AS longitude,MAX(v.Accuracy) AS accuracy
         FROM dbo.VWchatbot_METRICAS_COMPRAS v
         WHERE v.PurchaseDate BETWEEN CAST(@1 AS date) AND CAST(@2 AS date)
           AND EXISTS(SELECT 1 FROM dbo.VWchatbot_CLIENTES_RUTA cr
@@ -79,14 +80,12 @@ export class MetricsService {
         GROUP BY v.ClientCode
       ) SELECT TOP(50) Ranking.*,SUM(amount) OVER() AS totalAmount,SUM(quantity) OVER() AS totalQuantity,
         COUNT(*) OVER() AS totalClients,SUM(records) OVER() AS totalRecords
-        ,a.Zona AS zone,a.Latitud AS latitude,a.Longitud AS longitude,a.PrecisionMetros AS accuracy
-        FROM Ranking LEFT JOIN academico.Clientes c ON c.Codigo=Ranking.code
-        LEFT JOIN academico.ClienteAlta a ON a.ClienteId=c.Id ORDER BY ${order}`,
+        FROM Ranking ORDER BY ${order}`,
         [route, period.from, period.to, today],
       );
     } catch {
       throw new ServiceUnavailableException(
-        'No fue posible consultar las métricas. Revisa la conexión y la migración 015.',
+        'No fue posible consultar las métricas. Revisa la conexión y la migración 027.',
       );
     }
     const total = rows[0];

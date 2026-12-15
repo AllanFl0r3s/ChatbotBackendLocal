@@ -2,7 +2,8 @@ import { withBackHint } from './helpers/back-navigation';
 import { SuggestionsService } from '../suggestions/suggestions.service';
 import { PurchaseHistoryService } from '../suggestions/purchase-history.service';
 import { OperationsService } from '../operations/operations.service';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { CommercialChatService } from '../commercial/commercial-chat.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { IncomingMessageDto } from './dto/incoming-message.dto';
@@ -288,7 +289,9 @@ export class ChatService {
     '7) Cartera y vencimientos\n' +
     '8) Ruta y visitas · Cortés, zona norte\n' +
     '9) Promociones sugeridas por cliente\n' +
-    '10) Historial de compras por cliente';
+    '10) Historial de compras por cliente\n' +
+    '11) Cotizaciones\n' +
+    '12) Cobros realizados';
 
     private readonly MENU_OPCIONES =
   'Escribe lo que deseas consultar\n' +
@@ -302,7 +305,9 @@ export class ChatService {
     '7) Cartera y vencimientos\n' +
     '8) Ruta y visitas · Cortés, zona norte\n' +
     '9) Promociones sugeridas por cliente\n' +
-    '10) Historial de compras por cliente';
+    '10) Historial de compras por cliente\n' +
+    '11) Cotizaciones\n' +
+    '12) Cobros realizados';
 
   constructor(
     @InjectRepository(Sesion) private readonly sesionRepo: Repository<Sesion>,
@@ -315,6 +320,7 @@ export class ChatService {
     private readonly suggestionsService: SuggestionsService,
     private readonly purchaseHistoryService: PurchaseHistoryService,
     private readonly operationsService: OperationsService,
+    @Optional() private readonly commercialChat?: CommercialChatService,
   ) {}
 
   private politeReplies = [
@@ -496,6 +502,17 @@ export class ChatService {
 
     // Los números de un submenú conservan su significado dentro de ese flujo.
     const context = this.parseSesionContext(sesion);
+    // Las consultas anteriores pueden terminar con su contexto guardado; las nuevas
+    // opciones 7, 8, 11 y 12 entran por el servicio comercial completo.
+    if(this.commercialChat && (context.commercial?.active ||
+      !(this.getActiveLockedFlow(sesion) || context.suggestions?.active || context.purchaseHistory?.active || context.operations?.active))) {
+      const commercial = await this.commercialChat.handle(sesion.idUsuario!,raw,context.commercial);
+      if(commercial) {
+        sesion.contexto=JSON.stringify({commercial:commercial.context});
+        await this.sesionRepo.save(sesion);
+        return {reply:commercial.exit?this.MENU_PRINCIPAL:commercial.reply,nextFlowId:0};
+      }
+    }
     // Fuera de los módulos nuevos, atrás vuelve al menú principal.
     if (/^atr[aá]s$/i.test(raw) && !(context.suggestions?.active || context.purchaseHistory?.active || context.operations?.active)) {
       await this.clearAllContexts(sesion);
@@ -5621,6 +5638,7 @@ if (ctx.source === 'VENTAS_CATEGORIA') {
   }
 
   private async clearAllContexts(sesion: Sesion): Promise<void> {
+  await this.writeSesionContext(sesion, 'commercial', null);
   await this.writeSesionContext(sesion, 'operations', null);
   await this.writeSesionContext(sesion, 'suggestions', null);
   await this.writeSesionContext(sesion, 'purchaseHistory', null);

@@ -1,4 +1,5 @@
 import { SuggestionsService } from '../suggestions/suggestions.service';
+import { CommercialModule } from '../commercial/commercial.module';
 import { SuggestionsRepository } from '../suggestions/suggestions.repository';
 import { PromotionCatalogService } from '../suggestions/promotion-catalog.service';
 import { ClientLookupService } from '../suggestions/client-lookup.service';
@@ -24,6 +25,7 @@ import { NotasCreditoService } from './notas-credito.service';
 
 @Module({
   imports: [
+    CommercialModule,
     RouteAccessModule,
     TypeOrmModule.forFeature([
       Sesion,
